@@ -1,6 +1,7 @@
 import html
 import logging
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 import requests
 
@@ -8,6 +9,10 @@ logger = logging.getLogger(__name__)
 
 AVAILABLE = "대출가능"
 SEARCH_PAGE_URL = "https://alpasq.bcl.go.kr/search/keyword/"
+
+# Why the last lookup failed (BucheonLibraryClient.last_error)
+UNREACHABLE = "unreachable"    # no connection, timeout or 5xx: the site is down or blocking us
+BAD_RESPONSE = "bad_response"  # the site answered, but not in the expected format
 
 # Korea has no daylight saving time, so a fixed offset is exact (and needs no tzdata on Windows)
 KST = timezone(timedelta(hours=9))
@@ -30,6 +35,13 @@ class BucheonLibraryClient:
             'User-Agent': 'Mozilla/5.0 (compatible; bucheon-library-telegram-bot)',
         })
         self._manage_codes = None
+        # Per thread, since user commands and the monitor search concurrently
+        self._local = threading.local()
+
+    @property
+    def last_error(self):
+        """UNREACHABLE or BAD_RESPONSE for this thread's last failed search, None after a success."""
+        return getattr(self._local, 'last_error', None)
 
     def _manage_code(self, lib_code):
         """Maps a library code (e.g. 141652) to the catalog's manageCode (e.g. AN)."""
@@ -66,11 +78,25 @@ class BucheonLibraryClient:
             data = response.json()
             if data.get('result', {}).get('code') != 'Y':
                 logger.error(f"Catalog search failed for '{keyword}': {data.get('result')}")
+                self._local.last_error = BAD_RESPONSE
                 return None
-            return [self._to_holding(book) for book in data['contents']['bookList']]
+            holdings = [self._to_holding(book) for book in data['contents']['bookList']]
+        except (requests.ConnectionError, requests.Timeout) as e:
+            logger.error(f"Error searching catalog for '{keyword}': {e}")
+            self._local.last_error = UNREACHABLE
+            return None
+        except requests.HTTPError as e:
+            logger.error(f"Error searching catalog for '{keyword}': {e}")
+            # 5xx (e.g. '502 Proxy Error') is the server being down; 4xx means the API changed
+            status = e.response.status_code if e.response is not None else 500
+            self._local.last_error = UNREACHABLE if status >= 500 else BAD_RESPONSE
+            return None
         except Exception as e:
             logger.error(f"Error searching catalog for '{keyword}': {e}")
+            self._local.last_error = BAD_RESPONSE
             return None
+        self._local.last_error = None
+        return holdings
 
     @staticmethod
     def _to_holding(book):

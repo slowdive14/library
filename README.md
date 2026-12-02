@@ -2,7 +2,7 @@
 
 Telegram bot that checks book availability in Bucheon libraries and sends a notification when a monitored book becomes available.
 
-Loan status comes from the Bucheon library catalog (`alpasq.bcl.go.kr`), the same real-time data the official search site shows. It replaced the Library Info Naru (data4library) API, whose data lagged about a day behind. The catalog API is undocumented: if every lookup fails three checks in a row, the bot sends a warning on Telegram.
+Loan status comes from the Bucheon library catalog (`alpasq.bcl.go.kr`), the same real-time data the official search site shows. It replaced the Library Info Naru (data4library) API, whose data lagged about a day behind. The catalog API is undocumented: if every lookup fails three checks in a row, the bot sends a warning on Telegram, telling a site that can't be reached (timeouts, 5xx: maintenance or an outage) from one that answers in an unexpected format (the API may have changed), and sends another message with the downtime once lookups work again. While the site can't be reached, each check stops after the first failed lookup instead of waiting out a timeout per book.
 
 ⚠️ The catalog drops connections from non-Korean IPs, so the bot must run on a host in Korea. Overseas hosts such as Render (US/EU/Singapore) or GitHub Actions time out.
 

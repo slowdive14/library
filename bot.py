@@ -12,7 +12,7 @@ from telegram.error import BadRequest
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 import http.server
 import threading
-from bucheon_library import (BucheonLibraryClient, KST, SEARCH_PAGE_URL, describe_holdings,
+from bucheon_library import (BucheonLibraryClient, KST, SEARCH_PAGE_URL, UNREACHABLE, describe_holdings,
                              is_available, match_tier)
 from isbn_barcode import decode_isbn
 from sheets import SheetManager, STATUS_HEADER, book_key, short_key
@@ -235,12 +235,13 @@ def alert_buttons(key):
 def run_monitor_pass():
     """Checks every monitored book once (blocking; run in a worker thread).
 
-    Returns (notifications, changes, checked, failed); notifications are
-    (text, row key) pairs. A book is announced when it goes from N (or never
-    seen) to Y, as described in logic.md.
+    Returns (notifications, changes, checked, failed, reason); notifications are
+    (text, row key) pairs and reason is why the last lookup failed. A book is
+    announced when it goes from N (or never seen) to Y, as described in logic.md.
     """
     notifications, changes = [], []
     checked = failed = 0
+    reason = None
     sheet_manager.reload_settings()
 
     for row in sheet_manager.get_all_books():
@@ -255,7 +256,12 @@ def run_monitor_pass():
         holdings = lib_client.find_holdings(resolve_libraries(lib_code), title, isbn)
         if holdings is None:
             failed += 1
+            reason = lib_client.last_error
             logger.warning(f"Could not check availability for '{title}' @ {label}")
+            if reason == UNREACHABLE and failed == checked:
+                # The site is down: don't wait out a timeout for every other book
+                logger.warning("Library site unreachable; skipping the rest of this check")
+                break
             continue
 
         saved_status = str(row.get(STATUS_HEADER, '')).strip()
@@ -270,7 +276,30 @@ def run_monitor_pass():
         # Be nice to the library server
         time.sleep(1)
 
-    return notifications, changes, checked, failed
+    return notifications, changes, checked, failed, reason
+
+
+def format_duration(delta):
+    minutes = max(1, round(delta.total_seconds() / 60))
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}시간 {minutes}분" if hours else f"{minutes}분"
+
+
+def outage_warning(outage):
+    since = f"{outage['since']:%H:%M}"
+    if outage['reason'] == UNREACHABLE:
+        return (f"⚠️ 도서관 사이트에 접속되지 않아요\n"
+                f"{since}부터 {outage['passes']}회 연속으로 연결 시간 초과나 서버 오류가 났어요.\n"
+                "도서관 서버의 점검이나 일시 장애로 보여요. 계속 확인하다가 복구되면 알려 드릴게요.")
+    return (f"⚠️ 도서관 검색 결과를 읽지 못했어요\n"
+            f"{since}부터 {outage['passes']}회 연속으로 도서관 사이트가 예상과 다른 응답을 보냈어요.\n"
+            "검색 API가 바뀌었을 수 있어요. 오래 계속되면 봇 코드를 고쳐야 해요.")
+
+
+def outage_recovered(outage, now):
+    return (f"✅ 도서관 조회가 다시 돼요\n"
+            f"{outage['since']:%m/%d %H:%M}부터 약 {format_duration(now - outage['since'])} 동안 확인하지 못했어요.\n"
+            "그 사이 반납된 책이 있으면 이번 확인에서 알려 드렸어요.")
 
 
 async def monitor_job(context: ContextTypes.DEFAULT_TYPE):
@@ -282,7 +311,7 @@ async def monitor_job(context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
-        notifications, changes, checked, failed = await asyncio.to_thread(run_monitor_pass)
+        notifications, changes, checked, failed, reason = await asyncio.to_thread(run_monitor_pass)
     except Exception as e:
         logger.error(f"Monitor pass failed: {e}")
         return
@@ -292,17 +321,22 @@ async def monitor_job(context: ContextTypes.DEFAULT_TYPE):
     if changes:
         await asyncio.to_thread(sheet_manager.update_statuses, changes)
 
-    # Every lookup failing means the catalog is down or its API changed
+    # Every lookup failing means the catalog is down or its API changed: warn once
+    # after a few passes, then say when it works again
+    outage = context.bot_data.get('outage')
+    now = datetime.now(KST)
     if checked and failed == checked:
-        context.bot_data['failed_passes'] = context.bot_data.get('failed_passes', 0) + 1
-        if context.bot_data['failed_passes'] == FAILED_PASSES_BEFORE_WARNING:
-            await send_telegram_notification(
-                context.application,
-                f"⚠️ 도서관 조회가 {FAILED_PASSES_BEFORE_WARNING}회 연속 실패했습니다.\n"
-                "도서관 사이트가 점검 중이거나 검색 API가 바뀌었을 수 있습니다."
-            )
-    else:
-        context.bot_data['failed_passes'] = 0
+        if outage is None:
+            outage = context.bot_data['outage'] = {'since': now, 'passes': 0, 'warned': False}
+        outage['passes'] += 1
+        outage['reason'] = reason
+        if outage['passes'] == FAILED_PASSES_BEFORE_WARNING:
+            outage['warned'] = True
+            await send_telegram_notification(context.application, outage_warning(outage))
+    elif checked:
+        if outage and outage['warned']:
+            await send_telegram_notification(context.application, outage_recovered(outage, now))
+        context.bot_data.pop('outage', None)
 
 
 # --- New-arrival alerts ---------------------------------------------------
