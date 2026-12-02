@@ -161,7 +161,7 @@ def resolve_libraries(lib_code):
 def library_label(lib_code, row_name=""):
     code = str(lib_code).strip().upper()
     if code == ALL_LIBRARIES:
-        return "🌐 부천 전체 도서관"
+        return "🏛 시립도서관 16곳"
     if code == HOME_LIBRARIES:
         return "🏠 내 도서관(" + "·".join(short_name(c) for c in home_libraries()) + ")"
     return row_name or BUCHEON_LIBRARIES.get(code, code)
@@ -373,7 +373,7 @@ def book_buttons(isbn):
 def format_isbn_arrival(copies, new_codes, first_arrival):
     """Alert for an ISBN subscription: the book reached Bucheon, or more libraries."""
     book = copies[0]
-    head = "🆕 기다리던 책이 부천 도서관에 들어왔어요!" if first_arrival else "🆕 다른 도서관에도 새로 들어왔어요"
+    head = "🆕 기다리던 책이 부천 시립도서관에 들어왔어요!" if first_arrival else "🆕 다른 시립도서관에도 새로 들어왔어요"
     arrived = group_by_library([c for c in copies if c['libCode'] in new_codes], home_libraries())
     lines = [library_line(code, cs) for code, cs in arrived.items()]
     if len(lines) > 5:
@@ -464,7 +464,8 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
 /home - 내 도서관 설정
 /h - 이 도움말
 
-⏰ 부천 전체 도서관을 {MONITOR_INTERVAL_MINUTES}분마다 확인해서 대출 가능해지면 알려요{quiet}
+⏰ 부천 시립도서관 16곳을 {MONITOR_INTERVAL_MINUTES}분마다 확인해서 대출 가능해지면 알려요{quiet}
+(작은도서관·스마트도서관은 제외)
 📡 부천시립도서관 검색 시스템의 실시간 정보입니다"""
     await update.message.reply_text(help_text)
 
@@ -501,7 +502,7 @@ async def cmd_search(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not books:
         await status_msg.edit_text(
             f"❌ '{query}' 검색 결과가 없습니다.\n"
-            "제목이나 저자가 일치하는 책이 부천시 도서관에 없어요. "
+            "제목이나 저자가 일치하는 책이 부천 시립도서관에 없어요. "
             "띄어쓰기를 바꾸거나 제목 일부만 입력해 보세요."
         )
         return
@@ -635,8 +636,8 @@ def format_book_detail(isbn, copies, home):
     """Text and buttons for one book's status at every library, 내 도서관 first."""
     if not copies:
         buttons = InlineKeyboardMarkup([[
-            InlineKeyboardButton("🆕 부천 도서관에 들어오면 알림", callback_data=f"n:{isbn}")]])
-        return f"📭 ISBN {isbn}\n아직 부천시 도서관에 없는 책이에요.", buttons
+            InlineKeyboardButton("🆕 시립도서관에 들어오면 알림", callback_data=f"n:{isbn}")]])
+        return f"📭 ISBN {isbn}\n아직 부천 시립도서관에 없는 책이에요.", buttons
 
     book = copies[0]
     header = [f"📖 {book['title']}"]
@@ -686,7 +687,7 @@ def register_watch(isbn):
     if copies is None:
         return "❌ 도서관 조회 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요."
     if not copies:
-        return f"📭 아직 부천시 도서관에 없는 책이에요. 들어오면 알림을 받으려면 /new {isbn} 을 보내세요."
+        return f"📭 아직 부천 시립도서관에 없는 책이에요. 들어오면 알림을 받으려면 /new {isbn} 을 보내세요."
 
     title = display_title(copies[0]['title'])
     for row in sheet_manager.get_all_books():
@@ -704,8 +705,8 @@ def watch_status_note(holdings):
     if icon == "✅":
         return f"현재: ✅ {detail}\n{when} 자료실 위치와 함께 알림을 보내 드릴게요."
     if icon == "📭":
-        return "현재: 📭 부천시 도서관에 없어요. 들어오면 알려 드릴게요."
-    return f"현재: ❌ {detail}\n부천 어느 도서관에서든 대출 가능해지면 알려 드릴게요."
+        return "현재: 📭 부천 시립도서관에 없어요. 들어오면 알려 드릴게요."
+    return f"현재: ❌ {detail}\n시립도서관 16곳 중 어디서든 대출 가능해지면 알려 드릴게요."
 
 
 async def cmd_isbn(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -754,7 +755,7 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
         icon, _ = describe_holdings(holdings)
         line = f"{icon} {name}"
         if icon == "📭":
-            line += f"\n    {scope or '부천 전체 도서관'}에 소장하지 않음"
+            line += f"\n    {scope or '시립도서관 16곳'}에 소장하지 않음"
         else:
             line += "".join(f"\n    {status}" for status in library_status_lines(holdings, home))
         results.append(line)
@@ -766,11 +767,11 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def describe_subscription(sub):
-    """'📘 코스모스 (978…)\n    부천 26곳 소장 · …' for the alert list."""
+    """'📘 코스모스 (978…)\n    시립 14곳 소장 · …' for the alert list."""
     if sub['ISBN']:
         held = len(sub['Seen'])
-        state = (f"이 책만 · 부천 {held}곳 소장, 다른 도서관에 들어오면 알림" if held
-                 else "이 책만 · 아직 부천에 없음, 들어오면 알림")
+        state = (f"이 책만 · 시립 {held}곳 소장, 다른 도서관에 들어오면 알림" if held
+                 else "이 책만 · 아직 시립도서관에 없음, 들어오면 알림")
         return f"📘 {sub['Query']}\n    {state}"
     return f"🔎 {sub['Query']}\n    제목이나 저자가 일치하는 새 책 (지금 {len(sub['Seen'])}권 있음)"
 
@@ -876,7 +877,7 @@ def home_message(home):
     names = ", ".join(short_name(code) for code in home)
     text = (f"🏠 내 도서관: {names}\n\n"
             "검색 결과와 도서관별 현황, 알림에서 내 도서관을 맨 앞에 보여 줘요.\n"
-            "알림은 내 도서관과 상관없이 부천 전체 도서관을 확인해요.")
+            "알림은 내 도서관과 상관없이 시립도서관 16곳을 모두 확인해요.")
     buttons = [InlineKeyboardButton(f"{'✅ ' if code in home else ''}{short_name(code)}", callback_data=f"h:{code}")
                for code in BUCHEON_LIBRARIES]
     rows = chunk(buttons, 4) + [[InlineKeyboardButton("완료", callback_data="h:done")]]
@@ -910,7 +911,7 @@ def subscribe_isbn(isbn, label=""):
 
     if not copies:
         return (f"🆕 '{query}' 신착 알림을 등록했어요.\n"
-                f"아직 부천시 도서관에 없는 책이에요. 어느 도서관에든 들어오면 알려 드릴게요 "
+                f"아직 부천 시립도서관에 없는 책이에요. 어느 도서관에든 들어오면 알려 드릴게요 "
                 f"({NEW_ARRIVAL_HOURS}시간마다 확인).\n\n걸어 둔 알림은 /l 에서 볼 수 있어요.")
     names = [short_name(code, cs[0]['libName']) for code, cs in group_by_library(copies, home_libraries()).items()]
     names = ", ".join(names[:5]) + (f" 외 {len(names) - 5}곳" if len(names) > 5 else "")
@@ -1104,7 +1105,8 @@ def main():
 
     # Initialize clients safely
     try:
-        lib_client = BucheonLibraryClient()
+        # Availability is checked only at the 16 city libraries (not 작은도서관 or 스마트도서관)
+        lib_client = BucheonLibraryClient(libraries=BUCHEON_LIBRARIES)
         sheet_manager = SheetManager(GOOGLE_SHEET_CREDENTIALS, GOOGLE_SHEET_URL)
     except Exception as e:
         logger.error(f"Critical error during initialization: {e}")

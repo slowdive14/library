@@ -27,8 +27,11 @@ class BucheonLibraryClient:
     """
     BASE_URL = "https://alpasq.bcl.go.kr/api"
 
-    def __init__(self, timeout=10):
+    def __init__(self, timeout=10, libraries=None):
+        """libraries: codes of the libraries searches cover when no single library is
+        given (e.g. the 16 city libraries); None means every library in the catalog."""
         self.timeout = timeout
+        self.libraries = {str(code) for code in libraries} if libraries else None
         self.session = requests.Session()
         self.session.headers.update({
             'Content-Type': 'application/json',
@@ -43,8 +46,8 @@ class BucheonLibraryClient:
         """UNREACHABLE or BAD_RESPONSE for this thread's last failed search, None after a success."""
         return getattr(self._local, 'last_error', None)
 
-    def _manage_code(self, lib_code):
-        """Maps a library code (e.g. 141652) to the catalog's manageCode (e.g. AN)."""
+    def _load_manage_codes(self):
+        """libCode -> manageCode (e.g. 141652 -> AN), or None while the list can't be loaded."""
         if self._manage_codes is None:
             try:
                 response = self.session.get(f"{self.BASE_URL}/common/libraryInfo",
@@ -54,8 +57,21 @@ class BucheonLibraryClient:
                 self._manage_codes = {str(lib['libCode']): lib['manageCode'] for lib in libs}
             except Exception as e:
                 logger.error(f"Error loading library list: {e}")
-                return "ALL"
-        return self._manage_codes.get(str(lib_code), "ALL")
+        return self._manage_codes
+
+    def _manage_code(self, lib_code):
+        """Maps a library code (e.g. 141652) to the catalog's manageCode (e.g. AN)."""
+        return (self._load_manage_codes() or {}).get(str(lib_code), "ALL")
+
+    def _search_scope(self, lib_code):
+        """manageCode list for a search: one library, the configured libraries, or ALL."""
+        if lib_code:
+            return [self._manage_code(lib_code)]
+        codes = self._load_manage_codes()
+        if self.libraries and codes and all(c in codes for c in self.libraries):
+            return sorted(codes[c] for c in self.libraries)
+        # Unrestricted, or the library list couldn't be loaded (results are filtered instead)
+        return ["ALL"]
 
     # Payload field per search scope: everything (title, subject, series...) or title only
     SEARCH_FIELDS = {'keyword': 'searchKeyword', 'title': 'advTitle'}
@@ -69,7 +85,7 @@ class BucheonLibraryClient:
             'display': str(display),
             'article': order,  # LOANABLE (대출가능순), SCORE (정확도) or RECENT (입고일순)
             'order': 'DESC',
-            'manageCode': [self._manage_code(lib_code) if lib_code else "ALL"],
+            'manageCode': self._search_scope(lib_code),
             'kidYn': '',
         }
         try:
@@ -81,6 +97,8 @@ class BucheonLibraryClient:
                 self._local.last_error = BAD_RESPONSE
                 return None
             holdings = [self._to_holding(book) for book in data['contents']['bookList']]
+            if self.libraries and not lib_code:
+                holdings = [h for h in holdings if h['libCode'] in self.libraries]
         except (requests.ConnectionError, requests.Timeout) as e:
             logger.error(f"Error searching catalog for '{keyword}': {e}")
             self._local.last_error = UNREACHABLE

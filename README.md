@@ -2,6 +2,8 @@
 
 Telegram bot that checks book availability in Bucheon libraries and sends a notification when a monitored book becomes available.
 
+Only the 16 Bucheon **city libraries** (시립도서관, listed in `BUCHEON_LIBRARIES` in `bot.py`) are searched; 작은도서관 and 스마트도서관 are left out everywhere (search, per-library status, alerts and new arrivals).
+
 Loan status comes from the Bucheon library catalog (`alpasq.bcl.go.kr`), the same real-time data the official search site shows. It replaced the Library Info Naru (data4library) API, whose data lagged about a day behind. The catalog API is undocumented: if every lookup fails three checks in a row, the bot sends a warning on Telegram, telling a site that can't be reached (timeouts, 5xx: maintenance or an outage) from one that answers in an unexpected format (the API may have changed), and sends another message with the downtime once lookups work again. While the site can't be reached, each check stops after the first failed lookup instead of waiting out a timeout per book.
 
 ⚠️ The catalog drops connections from non-Korean IPs, so the bot must run on a host in Korea. Overseas hosts such as Render (US/EU/Singapore) or GitHub Actions time out.
@@ -10,9 +12,9 @@ Loan status comes from the Bucheon library catalog (`alpasq.bcl.go.kr`), the sam
 - **Search**: send a title, an author or an ISBN (or `/s ...`). Results are ranked by title match and show how many libraries have a copy available, with 내 도서관 marked. Tap a number for the per-library status.
 - **Barcode photo**: send a photo of a book's barcode (e.g. in a bookstore) to see its status in Bucheon libraries.
 - **Per-library status**: 내 도서관 first, then every other library with 자료실 and 청구기호 for available copies, return dates and whether a hold (예약) is possible. When 내 도서관 has no copy available but another library can lend one, it suggests 상호대차.
-- **🔔 Alerts**: the 🔔 button (or `/a 제목`) watches **every Bucheon library** and sends an alert when the book becomes available somewhere, listing where to find it (내 도서관 first). Tap **✅ 빌렸어요** to remove it from the list, or **🔕 이번엔 패스** to be told again the next time it comes back.
+- **🔔 Alerts**: the 🔔 button (or `/a 제목`) watches **all 16 city libraries** and sends an alert when the book becomes available somewhere, listing where to find it (내 도서관 first). Tap **✅ 빌렸어요** to remove it from the list, or **🔕 이번엔 패스** to be told again the next time it comes back.
 - **Alert list**: `/l` (or `/new` alone) lists every alert you set, 🔔 availability alerts and 🆕 new-arrival alerts with what each one watches, with 🗑 buttons to remove them. `/st` shows each watched book's status per library (where to find it, or return dates, holds, ⚠️ overdue), `/d 번호` removes a 🔔 alert.
-- **New arrivals**: `/new 저자나 키워드` alerts you when a matching book arrives in any Bucheon library (checked every `NEW_ARRIVAL_HOURS`).
+- **New arrivals**: `/new 저자나 키워드` alerts you when a matching book arrives in any city library (checked every `NEW_ARRIVAL_HOURS`).
 - **New arrivals of one exact book**: `/new ISBN` (or `/new 제목 ISBN`) follows that ISBN only, so same-titled books can't trigger it. It alerts when the book first arrives in Bucheon, then whenever another library gets it. A book not in Bucheon yet (e.g. a barcode photo taken in a bookstore) shows a 🆕 button that does the same.
 - **내 도서관**: `/home` chooses which libraries are shown first (default 별빛마루). It doesn't limit what alerts check.
 - **Quiet hours**: no checks or alerts during `QUIET_HOURS` (default 22–8 KST); the first check afterwards catches anything returned overnight.
@@ -24,7 +26,7 @@ Loan status comes from the Bucheon library catalog (`alpasq.bcl.go.kr`), the sam
 2. Rename the first sheet to `Sheet1` (default).
 3. Create the following headers in the first row:
     - **Title** (Required): Title of the book. Copies are matched by main title (subtitle, spaces and punctuation are ignored).
-    - **LibraryCode** (Required): `ALL` (every library, what the bot adds), `HOME` (내 도서관), a library code (e.g. `141652`) or several codes separated by commas.
+    - **LibraryCode** (Required): `ALL` (all 16 city libraries, what the bot adds), `HOME` (내 도서관), a library code (e.g. `141652`) or several codes separated by commas.
     - **LibraryName** (Optional): A human-readable name for the library.
     - **ISBN** (Optional): Tried first; if those libraries have no copy with this ISBN, the title is used.
     - **Status**: Written by the bot (`Y`/`N`, last seen availability). Added automatically if missing.
